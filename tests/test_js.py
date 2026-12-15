@@ -385,6 +385,20 @@ class CourseChartTests(unittest.TestCase):
         self.assertEqual(sum("offCourse" in i for i in icons), 1)           # C, not on the course
         self.assertFalse(any(re.search(r">\d+\. \w", i) for i in icons))    # no more "6. 3" labels
 
+    def test_start_and_finish_on_one_line_share_a_label(self):
+        # Race Officer v1.022: START and FIN are the centres of the start and finish
+        # lines, at Pwllheli the same line, so the same spot.
+        marks = """[{id: "START", name: "Start", lat: "52.88059", lon: "-4.40017", line: "start"},
+                    {id: "1", name: "Partington", lat: "52 52.700N", lon: "04 24.300W"},
+                    {id: "8", name: "Mark 8", lat: "52 52.000N", lon: "04 24.700W"},
+                    {id: "FIN", name: "Middle of the finish line", lat: "52.88059", lon: "-4.40017", line: "finish"}]"""
+        roundings = '{"0:START-1": "P", "1:1-8": "P", "2:8-FIN": "F"}'
+        icons = self.chart("START 1 8 FIN", marks=marks, roundings=roundings, leaflet=True)["icons"]
+        labels = [i for i in icons if 'class="chartMarkLabel"' in i]
+        self.assertEqual(len(labels), 3)                                     # START / FIN, 1, 8
+        self.assertTrue(any(">START / FIN</span>" in i for i in labels))     # no "START Start", "FIN Finish"
+        self.assertFalse(any("<small>" in i for i in labels))
+
     def test_no_course_frames_every_mark(self):
         result = self.chart("", leaflet=True)
         self.assertEqual(result["framed"], [["52.879", "-4.399"], ["52.878", "-4.405"], ["52.687", "-4.422"]])

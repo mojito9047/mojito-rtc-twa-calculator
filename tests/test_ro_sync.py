@@ -3,7 +3,7 @@
 import unittest
 
 from server import race_officer
-from tests.helpers import AppTestCase
+from tests.helpers import AppTestCase, load_fixture
 
 FULL_ROUTE = "O 1 8 4 O 9 7 O"
 
@@ -118,6 +118,20 @@ class CurrentLegTests(AppTestCase):
         self.sync()
         self.assertEqual(self.course(), "O 1 8 4 FIN")
         self.assertEqual(self.current_leg(), 2)
+
+    def test_shortening_keeps_current_leg_race_officer_1022(self):
+        # Every route START ... FIN, as from Race Officer v1.022 (real replies).
+        self.ro.payload = load_fixture("ro_current_race_course_v1022.json")
+        self.sync()
+        self.assertEqual(self.course(), "START 1 8 4 O 9 7 FIN")
+        self.write_json("current_leg.json", {"current_leg": 1})      # 1 -> 8
+        self.ro.payload = load_fixture("ro_current_race_course_v1022_shortened.json")
+        self.ro.signature = "sig-2"
+        self.sync()
+        self.assertEqual(self.course(), "START 1 8 FIN")
+        self.assertEqual(self.current_leg(), 1)
+        lines = {m["id"]: m.get("line") for m in self.read_json("marks.json") if m["id"] in ("START", "FIN")}
+        self.assertEqual(lines, {"START": "start", "FIN": "finish"})
 
     def test_changed_course_resets_leg(self):
         self.sync()

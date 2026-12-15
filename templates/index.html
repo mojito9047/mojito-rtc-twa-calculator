@@ -131,6 +131,15 @@
           <button class="secondary" onclick="loadMarks()">Reload from file</button>
         </div>
         <div id="marksEditStatus" class="status"></div>
+        <!-- Save to Expedition: the marks go into one group of the Expedition marks file (server/expedition_marks.py). -->
+        <div class="row" style="margin-top:14px;">
+          <label for="expeditionSaveGroup" style="margin:0;">Expedition group</label>
+          <input id="expeditionSaveGroup" list="expeditionGroupList" placeholder="e.g. CHPSC" style="width:200px;">
+          <datalist id="expeditionGroupList"></datalist>
+          <button class="secondary" onclick="saveMarksToExpedition()">Save to Expedition</button>
+        </div>
+        <p class="small" style="margin-top:6px;">Saves these marks into one group of Expedition's marks file (Settings → Files). A mark already in the group, with the same name or code (<span class="mono">PSC 1: …</span> is mark 1), is moved to the position here and keeps its Expedition name; the others are added. Other groups and routes are left alone. Close Expedition first; it reads the file when it starts.</p>
+        <div id="expeditionSaveStatus" class="status"></div>
         <div style="overflow:auto; margin-top:12px;">
           <table class="markEditTable">
             <thead><tr><th>ID</th><th>Name</th><th>Latitude</th><th>Longitude</th><th></th></tr></thead>

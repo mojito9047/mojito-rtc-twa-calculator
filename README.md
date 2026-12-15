@@ -57,8 +57,8 @@ The main page (`/`) has a tab for each section:
 | --- | --- |
 | **Wind & Course** | The wind in one strip (typed in here when the source is *Manual wind*); the course editor, with a P and an S button beside each mark; and the course chart, which redraws as the course is built. |
 | **Course legs** | The main race page: the wind, the start bar, and each leg's rounding, range, bearing, TWA, sail, target boat speed, leg time, tack and point of sail, with the current leg highlighted. **Show all legs** switches to a grid of every mark-to-mark leg. |
-| **Edit marks** | The marks. Positions are shown and saved in degrees and decimal minutes, e.g. `50 39.330N` and `01 55.170W`. |
-| **Import Expedition marks** | Imports a group of marks from an Expedition `marks.xml` file, replacing the marks or adding to them. |
+| **Edit marks** | The marks. Positions are shown and saved in degrees and decimal minutes, e.g. `50 39.330N` and `01 55.170W`. **Save to Expedition** saves them into a group of Expedition's own marks (see [Saving marks to Expedition](#saving-marks-to-expedition)). |
+| **Import Expedition marks** | Imports a group of marks from Expedition's marks file, replacing the marks or adding to them. |
 | **Race Officer import** | Previews or imports the Race Officer course, and turns auto-import on or off. |
 | **Settings** | In three sections, **Instruments** (source and addresses), **Race Officer** (address) and **Files** (sail chart, polar, marks XML), with a save bar that stays on screen and flags unsaved changes. |
 
@@ -94,7 +94,7 @@ Configuration, in the app folder:
 | `settings.json` | Instrument source, Race Officer address and polling, file paths. Written when settings are first saved; not in git or the release zip. A fresh install starts from the defaults (Expedition, the club's Race Officer server, the files below); `install.bat` copies the previous version's. |
 | `SailChart J122 North.txt` | Sail selection grid. |
 | `J122.txt` | Polar. |
-| `marks.xml` | Expedition marks export, for **Import Expedition marks**. |
+| `marks.xml` | An old copy of Expedition's marks, the default for **Import Expedition marks**. Point **Settings → Files → Expedition marks XML** at Expedition's own file, `C:\ProgramData\Expedition\marks.xml`, to import from and save to Expedition itself. |
 | `marks.example.json`, `course.example.json` | Starting marks and course for a fresh install. |
 
 State the app rewrites while running, in `runtime/` (not tracked in git; created at startup):
@@ -108,6 +108,7 @@ State the app rewrites while running, in `runtime/` (not tracked in git; created
 | `runtime/display_wind.json` | TWD/TWS last shown on the Course legs page (fallback when the instruments have no TWD). |
 | `runtime/wind_history.jsonl` | Rolling one-hour TWD/TWS history. |
 | `runtime/race_officer_poll_state.json` | Last Race Officer poll: status, course signature, race and start info. |
+| `runtime/expedition_backups/` | A copy of Expedition's marks file from before each **Save to Expedition** (the newest 20). |
 | `runtime/tiles/` | Course chart map tiles, saved as they are shown, for use with no internet. Safe to delete (they are fetched again when next viewed online). |
 
 `marks.json` and `course.json` are copied from the example files when missing. Files left in the app folder by v60 or earlier are moved into `runtime/` automatically.
@@ -128,6 +129,19 @@ Directions are used as degrees true and speeds as knots from every source, wheth
 If the source's TWD is unavailable, the TWD last shown on the Course legs page is used, so the MFD does not drop to 0°.
 
 Details, including which H5000 items and NMEA sentences are used: [docs/INSTRUMENTS.md](docs/INSTRUMENTS.md).
+
+## Saving marks to Expedition
+
+On **Edit marks**, choose an **Expedition group** and press **Save to Expedition** to put the marks into Expedition's marks file (set under **Settings → Files**; for Expedition itself, `C:\ProgramData\Expedition\marks.xml`). The marks are saved first. Then, for each one:
+
+- if the group already has it, it is moved to the position here and keeps its Expedition name. A mark counts as the same if it was imported from or saved to that Expedition mark before, or has the same name, or the same code: the last word before any colon, so `PSC 1: Partington Marine` is mark 1 and `PSC O` is mark O;
+- otherwise it is added to the group, named `<ID>: <name>` (`TC: Turning Cilan`).
+
+Positions within the app's rounding (about a metre) count as unchanged, so saving marks that were only imported changes nothing. Marks in other groups, the group's other marks and Expedition's routes are left alone, and nothing is deleted. The status line lists what was moved and added.
+
+**Close Expedition first**: it reads the file when it starts and may write its own marks back over the change, so the app refuses to save while it is running. The saved marks appear when Expedition is next started. Before each save the file is copied to `runtime/expedition_backups/` (and Expedition keeps its own daily copies in `C:\ProgramData\Expedition\archive\`).
+
+A name changed on **Edit marks** is carried to Expedition only for a mark that was named as in Expedition (one imported from it); otherwise the Expedition name is kept.
 
 ## Sail chart
 
@@ -153,14 +167,15 @@ The polar file is Expedition-style: the first column is TWS, followed by TWA / t
 
 ## Race Officer import
 
-The app reads the Race Officer public API (Race Officer v1.011 and later; see its `docs/PUBLIC_API.md`). No login is needed. Set its address under **Settings → Race Officer**, for example:
+The app reads the Race Officer public API (Race Officer v1.011 and later, including v1.022's start-to-finish courses; see its `docs/PUBLIC_API.md`). No login is needed. Set its address under **Settings → Race Officer**, for example:
 
 ```text
 https://pro.pwllhelisailingclub.org
 ```
 
 - **Nothing is imported until the race officer sets a course.** A new race carries a placeholder course number; while no course is set, the course showing here is cleared once and the pages show *No course set*.
-- The route imported is the course **as it is being sailed**. After a shortening it ends with a run to the middle of the finish line, added as mark `FIN`, and the boat keeps its current leg.
+- The route imported is the course **as it is being sailed**. From Race Officer v1.022 it runs from `START`, the centre of the start line, to `FIN`, the centre of the finish line (`START 1 8 4 O 9 7 FIN` for course 1); with an older Race Officer it runs from mark `O`, and `FIN` is added only after a shortening. `START` and `FIN` are added to the marks as places on the lines, and are never saved to Expedition.
+- After a shortening the route is cut at the shorten mark, still ending at `FIN`, and the boat keeps its current leg.
 - Waypoints are kept as route points, shown as **Via** legs.
 - Repeated marks and port/starboard roundings are kept; compound marks are imported as their corners.
 - Auto-import checks the Race Officer's cheap state signature every few seconds and fetches the full course only when it changes, and at least once a minute.
@@ -182,7 +197,7 @@ On the **Wind & Course** page, under the course editor; it redraws as marks are 
 - each mark on the course is a dot with its ID, labelled once however often it is rounded, with *Start* and *Finish*; marks not on the course are small grey dots
 - the legs are numbered in circles, so a leg number cannot be taken for a mark; a leg sailed twice shows both numbers (`4, 7`)
 - each leg is coloured by the rounding at its end: red port, green starboard, dark for start, via or unspecified
-- the run to the finish of a shortened course is dashed
+- the run to the finish (to `FIN`) is dashed; the centres of the start and finish lines (`START`, `FIN`) are hollow dots, labelled together (`START / FIN`) when they are the same line
 - arrows show the direction of each leg
 - on OpenStreetMap with the OpenSeaMap seamarks; each map tile shown is saved, so without an internet connection the map is still there wherever it has been viewed before (anywhere else is blank)
 
@@ -211,6 +226,7 @@ The main ones:
 | `/api/position` | Boat position from the instruments. |
 | `/api/instruments` | Which instrument source is in use and whether data is arriving. |
 | `/api/wind_history` | Rolling TWD/TWS history. |
+| `/api/expedition_marks/groups`, `/import`, `/save` | Expedition's mark groups; import a group; save the marks into a group. |
 | `/api/sailchart`, `/api/polar` | The parsed sail chart and polar. |
 | `/api/settings` | Read/save settings. |
 | `/api/race_start` | Start bar data from the last Race Officer poll. |
@@ -318,3 +334,10 @@ Each version from v71 on is a [release on GitHub](https://github.com/mojito9047/
 ### v75
 
 - The app can start automatically when you sign in to Windows. `install.bat` asks, and at each upgrade moves auto-start to the new version without asking, so the old version is never the one that starts; a shortcut made by hand to an earlier version is replaced. `autostart.bat` turns it on or off later. See [Starting automatically](#starting-automatically).
+
+### v76
+
+- **Save to Expedition** on **Edit marks**: the marks go into a group of Expedition's marks file, moving the marks the group already has (matched by an earlier link, name, or code, so `PSC 1: Partington Marine` is mark 1) and adding the others; everything else in the file is left exactly as it was. Refused while Expedition is running; a backup is kept before each save. See [Saving marks to Expedition](#saving-marks-to-expedition).
+- Saving on **Edit marks** keeps each mark's link to the Expedition mark it came from; it used to drop it.
+- **Import Expedition marks** and its group list only look at Expedition's marks list, no longer also counting the marks listed in its routes as *(no group)*.
+- Race Officer v1.022, where every course runs from the centre of the start line (`START`) to the centre of the finish line (`FIN`): checked against real replies, and imported correctly as before. `START` and `FIN` are now tagged as line centres, so **Save to Expedition** never saves them, and the course chart draws them as hollow dots, labelled `START / FIN` together when they are the same line, instead of two labels on top of each other and of the marks nearby.

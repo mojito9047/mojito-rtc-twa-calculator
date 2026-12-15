@@ -297,7 +297,7 @@ function showView(name) {
   document.getElementById("tabSettings").classList.toggle("active", name === "settings");
   if (name === "results") render();
   if (name === "calculator") setTimeout(renderCourseChart, 80);   // the chart is on this page
-  if (name === "marks") renderMarksEditor();
+  if (name === "marks") { renderMarksEditor(); loadExpeditionSaveGroups(); }
   if (name === "import") loadExpeditionGroups();
   if (name === "raceOfficer") { loadRaceOfficerBase(); loadRaceOfficerPollStatus(); }
   if (name === "settings") { if (!settingsDirty) loadSettings(); checkFileStatus(); }
@@ -362,8 +362,28 @@ function courseChartModel(routeIds, routeMarks) {
     if (!groups.has(key)) groups.set(key, {from: leg.from, to: leg.to, colour: leg.colour, numbers: []});
     groups.get(key).numbers.push(leg.number);
   }
-  return {legs, stops: [...stops.values()], legGroups: [...groups.values()]};
+
+  // One label per place. From Race Officer v1.022 a course runs from START to
+  // FIN, the centres of the start and finish lines, which are usually the same
+  // line: two route points on one spot, labelled together ("START / FIN").
+  const places = [];
+  for (const stop of stops.values()) {
+    const place = places.find(p => Math.abs(p.mark.latDec - stop.mark.latDec) < CHART_SAME_PLACE &&
+                                   Math.abs(p.mark.lonDec - stop.mark.lonDec) < CHART_SAME_PLACE);
+    if (place) place.stops.push(stop);
+    else places.push({mark: stop.mark, colour: stop.colour, stops: [stop]});
+  }
+  for (const place of places) {
+    place.ids = place.stops.map(s => s.mark.id).join(" / ");
+    // A line centre (START, FIN) is a place, not a buoy: drawn hollow, under the marks' labels.
+    place.line = place.stops.every(s => s.mark.line || s.mark.id === "START" || s.mark.id === "FIN");
+    // Start/Finish, unless the ID says it already (START, FIN).
+    place.roles = place.stops.flatMap(s => s.roles.filter(r => !r.toUpperCase().startsWith(s.mark.id)));
+  }
+  return {legs, stops: [...stops.values()], places, legGroups: [...groups.values()]};
 }
+
+const CHART_SAME_PLACE = 1e-5;                     // degrees, about a metre
 
 // A point part way along a leg: leg numbers sit 40% along, arrows 70%, so on
 // a leg sailed both ways (A to B, then B to A) none of them overlap.
@@ -512,11 +532,13 @@ function renderCourseChartLeaflet(el, routeIds, routeMarks, routePoints, framePo
   }
 
   // Marks on the course: a dot in their rounding colour, their ID, and Start/Finish.
-  for (const stop of model.stops) {
-    const roles = stop.roles.length ? ` <small>${stop.roles.join(" · ")}</small>` : "";
-    addCourseChartLayer(L.marker(at(stop.mark), {
-      icon: divIcon(`<div class="chartMark"><span class="chartDot" style="background:${stop.colour};"></span><span class="chartMarkLabel">${stop.mark.id}${roles}</span></div>`),
-      zIndexOffset: 500}).bindPopup(chartMarkPopup(stop.mark, stop)));
+  for (const place of model.places) {
+    const roles = place.roles.length ? ` <small>${place.roles.join(" · ")}</small>` : "";
+    const dot = place.line ? "" : ` style="background:${place.colour};"`;
+    addCourseChartLayer(L.marker(at(place.mark), {
+      icon: divIcon(`<div class="chartMark${place.line ? " linePoint" : ""}"><span class="chartDot"${dot}></span><span class="chartMarkLabel">${place.ids}${roles}</span></div>`),
+      // Line centres above the arrows (400) and below the leg numbers (450) and marks.
+      zIndexOffset: place.line ? 420 : 500}).bindPopup(place.stops.map(s => chartMarkPopup(s.mark, s)).join("<hr>")));
   }
 
   if (framePoints.length > 1) {
@@ -583,12 +605,14 @@ function renderCourseChartSvg(el, routeIds, routeMarks, framePoints, status) {
     svg += `<rect x="${nx - w / 2}" y="${ny - 10}" width="${w}" height="20" rx="10" fill="white" stroke="${group.colour}" stroke-width="2"/>`;
     svg += `<text x="${nx}" y="${ny + 4}" text-anchor="middle" font-size="11" fill="#1c1a15" font-weight="700">${label}</text>`;
   }
-  for (const stop of model.stops) {
-    const [sx, sy] = px(stop.mark);
-    svg += `<circle cx="${sx}" cy="${sy}" r="7" fill="${stop.colour}" stroke="white" stroke-width="2"/>`;
-    svg += `<text x="${sx + 12}" y="${sy + 5}" font-size="14" fill="#1c1a15" font-weight="800">${stop.mark.id}</text>`;
-    if (stop.roles.length) {
-      svg += `<text x="${sx + 12 + stop.mark.id.length * 10}" y="${sy + 5}" font-size="10" fill="#4a463c" font-weight="700">${stop.roles.join(" · ").toUpperCase()}</text>`;
+  for (const place of model.places) {
+    const [sx, sy] = px(place.mark);
+    svg += place.line
+      ? `<circle cx="${sx}" cy="${sy}" r="6" fill="white" stroke="#1c1a15" stroke-width="3"/>`
+      : `<circle cx="${sx}" cy="${sy}" r="7" fill="${place.colour}" stroke="white" stroke-width="2"/>`;
+    svg += `<text x="${sx + 12}" y="${sy + 5}" font-size="14" fill="#1c1a15" font-weight="800">${place.ids}</text>`;
+    if (place.roles.length) {
+      svg += `<text x="${sx + 12 + place.ids.length * 10}" y="${sy + 5}" font-size="10" fill="#4a463c" font-weight="700">${place.roles.join(" · ").toUpperCase()}</text>`;
     }
   }
 
@@ -1196,15 +1220,25 @@ async function loadMarks() {
   }
 }
 
+// Text for an HTML attribute value ("S&S Tyres", a name with quotes).
+function attrText(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
 function renderMarksEditor() {
   const tbody = document.getElementById("marksEditor");
   if (!tbody) return;
   tbody.innerHTML = "";
   for (const m of marks) {
     const tr = document.createElement("tr");
+    // The Expedition mark this one came from or was saved to, kept through edits.
+    tr.dataset.expeditionId = m.expedition_id || "";
+    tr.dataset.expeditionGroup = m.expedition_group || "";
+    tr.dataset.expeditionName = m.expedition_name || "";
+    tr.dataset.line = m.line || "";                     // START/FIN: a line centre, not a mark
     tr.innerHTML = `
-      <td><input value="${m.id}" data-field="id" style="width:70px;text-transform:uppercase;"></td>
-      <td><input value="${m.name}" data-field="name" style="min-width:230px;"></td>
+      <td><input value="${attrText(m.id)}" data-field="id" style="width:70px;text-transform:uppercase;"></td>
+      <td><input value="${attrText(m.name)}" data-field="name" style="min-width:230px;"></td>
       <td><input value="${MojitoLegs.formatPosition(m.latDec, false)}" data-field="lat" class="mono" style="min-width:150px;"></td>
       <td><input value="${MojitoLegs.formatPosition(m.lonDec, true)}" data-field="lon" class="mono" style="min-width:150px;"></td>
       <td><button class="secondary danger" onclick="this.closest('tr').remove()">Delete</button></td>
@@ -1231,7 +1265,16 @@ async function saveMarks() {
   const rows = [...document.querySelectorAll("#marksEditor tr")];
   const edited = rows.map(row => {
     const get = field => row.querySelector(`[data-field="${field}"]`).value.trim();
-    return { id:get("id").toUpperCase(), name:get("name"), lat:get("lat"), lon:get("lon") };
+    const mark = { id:get("id").toUpperCase(), name:get("name"), lat:get("lat"), lon:get("lon") };
+    if (row.dataset.expeditionId) {
+      mark.expedition_id = row.dataset.expeditionId;
+      mark.expedition_group = row.dataset.expeditionGroup;
+      if (row.dataset.expeditionName) mark.expedition_name = row.dataset.expeditionName;
+    }
+    if (row.dataset.line) {
+      mark.line = row.dataset.line;
+    }
+    return mark;
   }).filter(m => m.id);
 
   try {
@@ -1259,8 +1302,73 @@ async function saveMarks() {
     render();
     status.textContent = "Marks saved.";
     status.className = "status good";
+    return true;
   } catch (e) {
     status.textContent = `Could not save marks: ${e.message}`;
+    status.className = "status bad";
+    return false;
+  }
+}
+
+// Save to Expedition: the marks (saved first) go into one group of the
+// Expedition marks file; see server/expedition_marks.py for how they are matched.
+const EXPEDITION_GROUP_KEY = "mojito.expeditionSaveGroup";
+
+async function loadExpeditionSaveGroups() {
+  const input = document.getElementById("expeditionSaveGroup");
+  const list = document.getElementById("expeditionGroupList");
+  if (!input || !list) return;
+  try {
+    const r = await fetch("/api/expedition_marks/groups", { cache:"no-store" });
+    const data = await r.json();
+    if (r.ok && data.ok) {
+      list.innerHTML = data.groups.filter(g => g.name !== "(no group)")
+        .map(g => `<option value="${attrText(g.name)}">${g.count} marks</option>`).join("");
+    }
+  } catch (_) {}
+  if (input.value) return;
+  // The group most of these marks came from or were saved to, else the last one used here.
+  const counts = {};
+  for (const m of marks) if (m.expedition_group) counts[m.expedition_group] = (counts[m.expedition_group] || 0) + 1;
+  const likeliest = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
+  let remembered = "";
+  try { remembered = localStorage.getItem(EXPEDITION_GROUP_KEY) || ""; } catch (_) {}
+  input.value = likeliest || remembered;
+}
+
+async function saveMarksToExpedition() {
+  const status = document.getElementById("expeditionSaveStatus");
+  const group = document.getElementById("expeditionSaveGroup").value.trim();
+  if (!group) {
+    status.textContent = "Choose the Expedition group to save into (for Pwllheli, e.g. CHPSC).";
+    status.className = "status bad";
+    return;
+  }
+  if (!(await saveMarks())) {
+    status.textContent = "Not saved to Expedition: the marks could not be saved (see above).";
+    status.className = "status bad";
+    return;
+  }
+  status.textContent = `Saving to Expedition group ${group}…`;
+  status.className = "status";
+  try {
+    const r = await fetch("/api/expedition_marks/save", {
+      method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({group})
+    });
+    const data = await r.json();
+    if (!r.ok || !data.ok) throw new Error(data.error || "Could not save to Expedition");
+    try { localStorage.setItem(EXPEDITION_GROUP_KEY, group); } catch (_) {}
+    const parts = [];
+    if (data.updated.length) parts.push(`moved ${data.updated.join(", ")}`);
+    if (data.added.length) parts.push(`added ${data.added.join(", ")}`);
+    if (data.unchanged.length) parts.push(`${data.unchanged.length} already the same`);
+    if (data.skipped && data.skipped.length) parts.push(`left out ${data.skipped.join(", ")} (line centres, not marks)`);
+    status.textContent = `Saved to Expedition group ${group}: ${parts.join("; ")}.` +
+      (data.backup ? ` The file before this save is kept in ${data.backup}.` : " Nothing needed changing.");
+    status.className = "status good";
+    await loadMarks();                                  // picks up the links to the Expedition marks
+  } catch (e) {
+    status.textContent = `Not saved to Expedition: ${e.message}`;
     status.className = "status bad";
   }
 }

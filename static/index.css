@@ -413,6 +413,9 @@ body .rsb-dark.rsb-pending { background: var(--panel); border-color: var(--panel
   box-shadow: 0 1px 4px rgba(0, 0, 0, .3);
 }
 .chartMarkLabel small { font-family: var(--narrow); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; opacity: .85; margin-left: 4px; }
+/* The centre of the start or finish line (START, FIN): a place on a line, not a buoy. */
+.chartMark.linePoint .chartDot { background: #fff; border: 3px solid var(--ink); box-shadow: none; }
+.chartMark.linePoint .chartMarkLabel { background: var(--ink-2); }
 /* Marks not on the course stay in the background. */
 .chartMark.offCourse { transform: translate(-4px, -50%); gap: 3px; }
 .chartMark.offCourse .chartDot { width: 8px; height: 8px; border-width: 1px; background: var(--ink-faint); box-shadow: none; }

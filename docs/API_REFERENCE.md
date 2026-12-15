@@ -31,6 +31,11 @@ The marks: a list of `{id, name, lat, lon}`. Positions are strings in
 decimal degrees or degrees and minutes (`50 39.330N`, `50° 39.33'N`); the Edit
 marks page saves degrees and decimal minutes, Race Officer imports decimal degrees. POST takes `{"marks": [...]}`:
 IDs are upper-cased, must be unique, and at least two marks are required.
+`START` and `FIN`, the start and finish line centres a Race Officer import
+adds, carry `"line": "start"` or `"finish"`, which is kept.
+A mark's link to Expedition (`expedition_id`, `expedition_group`, and
+`expedition_name` when the two are named alike), set by an Expedition import
+or save, is kept.
 
 ### `GET /api/current_leg` · `POST /api/current_leg`
 
@@ -139,14 +144,28 @@ Marks files must be `.xml`.
 ### `GET /api/expedition_marks/groups`
 
 Mark groups in the Expedition marks XML, with counts. Marks with no group are
-listed as `(no group)`.
+listed as `(no group)`. Only the marks list counts, not the marks listed in
+routes.
 
 ### `POST /api/expedition_marks/import`
 
 `{"group": "...", "replace": true|false, "prefix": ""}`. Imports that group's
 marks, IDs made from the mark names (upper-case, letters and digits, up to 10,
 plus the optional prefix). `replace: false` adds them to the existing marks,
-renaming any ID already in use.
+renaming any ID already in use. Each imported mark is linked to its Expedition
+mark (`expedition_id`, `expedition_group`, `expedition_name`).
+
+### `POST /api/expedition_marks/save`
+
+`{"group": "CHPSC"}`. Saves the marks (`runtime/marks.json`) into that group of
+the Expedition marks XML: marks the group already has (linked, same name, or
+same code before any colon) are moved; the others are added. Returns
+`updated`, `added`, `unchanged` and `skipped` (lists of mark IDs; `skipped` is
+the line centres `START` and `FIN`, never saved), `file`, and `backup`,
+the copy of the file made first (`null` when nothing changed). The marks are
+linked to their Expedition marks. `409` while Expedition is running; `400` for
+no group, no file, or a file that is not Expedition's. See
+`server/expedition_marks.py`.
 
 ## Race Officer
 

@@ -27,6 +27,7 @@ runs them on the exported release before it builds the zip.
 | `test_api.py` | Starting with Waitress (and a second copy refused the port); the app's own API: course, marks, current leg, race start bar data, Expedition values and position, TWD fallback, sail chart and polar parsing, uploads, Expedition marks import, settings, the runtime folder and safe file writes, every URL still served, pages rendering: the main page's tabs and sections, the version on every page matching the README, the bundled fonts and the transparent logo. |
 | `test_instruments.py` | Instrument sources: NMEA 0183 sentences and H5000 messages captured from the boat, the websocket client, the network readers against local fake plotter and H5000 servers (including reconnecting and stale data), choosing the source, and its settings. |
 | `test_autostart.py` | `autostart.py`: asking at install, moving auto-start to the new version without asking, replacing a hand-made shortcut, leaving other programs' shortcuts alone, turning it off, the `autostart.bat` menu; and on Windows a real shortcut, minimised, read back. |
+| `test_expedition_marks.py` | Save to Expedition: matching by code (`PSC 1: ...`), name and link within the group only, moved marks keeping their Expedition names, added marks, the rest of the file byte for byte (routes, other groups), rounding not counting as a move, renames carried only for marks named as in Expedition, errors; the API's backup, links, refusal while Expedition runs; the import and group list ignoring routes' marks. |
 | `test_install.py` | `copy_previous_install.py`: finding the most recently used earlier version, copying settings, state and uploaded files, saved map tiles, v60-style state in the app folder, not copying over a version used since, answering no. |
 | `test_tiles.py` | Course chart map tiles: fetched once and saved, served from the saved copy (however old) with no internet, refreshed after a week, remembered missing seamark tiles, leaving the servers alone for a minute after a failure, the User-Agent, cache headers, the page using the local Leaflet and the app's tile URLs. |
 | `test_release.py` | `tools/release.py`: version and names, release notes from the README, what the zip must and must not hold. Skipped on an installed copy, which has no `tools/`. |
@@ -58,5 +59,9 @@ network and no timers, so page start-up code cannot interfere. `run_js()` in
 - A change to the leg calculations: make it in `static/legs.js`, in ES5, and add
   a test to `SharedLegsTests`.
 - A new Race Officer field: add it to `FakeRaceOfficer.make()` if a test needs it.
-- If the Race Officer reply format changes, save a fresh reply over the fixture
-  and rerun the tests.
+- If the Race Officer reply format changes, save fresh replies as fixtures and
+  rerun the tests. `ro_current_race_course_v1022.json` and
+  `..._v1022_shortened.json` are real replies from Race Officer v1.022 (every
+  course `START` ... `FIN`), made by a test run in the Race Officer's own
+  sandboxed test setup (`tests.test_course_api_decisions` helpers and its
+  `client` fixture), which never touches its real database.

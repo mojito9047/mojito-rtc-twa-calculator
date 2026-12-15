@@ -49,7 +49,7 @@ deleted at any time.
 | Red | Leg leads to a port rounding. |
 | Green | Leg leads to a starboard rounding. |
 | Dark | Start, via a waypoint, or unspecified rounding. |
-| Dashed | Run to the finish (mark `FIN`) after a shortened course. |
+| Dashed | Run to the finish (mark `FIN`): every course from Race Officer v1.022, a shortened one before. |
 
 ## Marks and leg numbers
 
@@ -86,6 +86,11 @@ The chart redraws when:
 It is not drawn while its tab is hidden. Leaflet cannot size a hidden map, so
 drawing then left the chart zoomed in on one mark with no tiles (fixed in v60).
 Opening the tab draws it at the right size, framed on the whole course.
+
+`START` and `FIN`, the centres of the start and finish lines on a course from
+Race Officer v1.022, are drawn as hollow dots under the marks' labels. Points
+within a metre of each other share one label, so a start and finish on the same
+line read `START / FIN`.
 
 With no course yet (fewer than two route marks with positions) the chart is
 framed on **every mark** instead, so the whole race area is in view while the

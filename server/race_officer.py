@@ -27,9 +27,12 @@ bp = Blueprint("race_officer", __name__)
 STATE_FILE = "race_officer_poll_state.json"
 FULL_CHECK_SECONDS = 60     # full fetch at least this often, even if the state signature is unchanged
 
-# The run to the finish of a shortened course ends at this mark. Rounding codes
+# The run to the finish ends at this mark, the centre of the finish line (every
+# course from Race Officer v1.022, a shortened one before). Rounding codes
 # stored in course.json: P port, S starboard, V via a waypoint, F run to the finish.
 FINISH_MARK_ID = "FIN"
+# The centre of the start line, the first route point from Race Officer v1.022.
+START_MARK_ID = "START"
 
 _sync_lock = threading.Lock()
 _poller_started = False
@@ -129,8 +132,11 @@ def race_info(payload):
 
 
 def _mark_record(mark_id, mark):
-    return {"id": mark_id, "name": str(mark.get("name") or mark.get("display") or mark_id),
-            "lat": str(float(mark["lat"])), "lon": str(float(mark["lon"]))}
+    record = {"id": mark_id, "name": str(mark.get("name") or mark.get("display") or mark_id),
+              "lat": str(float(mark["lat"])), "lon": str(float(mark["lon"]))}
+    if mark.get("line_centre"):
+        record["line"] = "start"         # START, the centre of the race's start line (v1.022)
+    return record
 
 
 def parse_current_payload(payload):
@@ -139,8 +145,13 @@ def parse_current_payload(payload):
     Marks: every Race Officer mark with a position (compound parent marks have
     none and are skipped; their corners are kept). Route: `course.sailed`, the
     course as the fleet is sailing it, which after a shortening is cut at the
-    shorten mark and ends with a run to the middle of the finish line, added as
-    mark FIN. Repeated marks are kept in the route.
+    shorten mark. Repeated marks are kept in the route.
+
+    From Race Officer v1.022 every route runs from START, the centre of the
+    start line, to FIN, the centre of the finish line (`sailed.finish`); before,
+    it ran from the start mark O, and FIN came only after a shortening. START
+    and FIN are added to the marks from their own positions, with "line":
+    "start" or "finish", as they are places on a line rather than marks.
     """
     if not isinstance(payload, dict) or not payload.get("ok", True):
         raise ValueError("Race Officer response was not OK")
@@ -182,12 +193,13 @@ def parse_current_payload(payload):
             if code:
                 roundings[f"{len(route) - 2}:{route[-2]}-{route[-1]}"] = code
 
-    # A shortened course ends with a run to the middle of the finish line.
+    # The run to the middle of the finish line: every course from Race Officer
+    # v1.022, only a shortened one before.
     finish = sailed.get("finish") if isinstance(sailed.get("finish"), dict) else None
     if finish and finish.get("lat") is not None and finish.get("lon") is not None and route:
         marks = [m for m in marks if m["id"] != FINISH_MARK_ID]
         marks.append({"id": FINISH_MARK_ID, "name": str(finish.get("description") or "Finish"),
-                      "lat": str(float(finish["lat"])), "lon": str(float(finish["lon"]))})
+                      "lat": str(float(finish["lat"])), "lon": str(float(finish["lon"])), "line": "finish"})
         route.append(FINISH_MARK_ID)
         roundings[f"{len(route) - 2}:{route[-2]}-{route[-1]}"] = "F"
 

@@ -115,6 +115,47 @@ class RaceInfoTests(unittest.TestCase):
         self.assertEqual(race_officer.race_info(payload)["first_warning_time"], "2026-08-13T10:49:00")
 
 
+class RaceOfficer1022Tests(unittest.TestCase):
+    """Race Officer v1.022: every course from the start line's centre (START) to the finish line's (FIN).
+
+    The fixtures are real replies from the Race Officer v1.022 working tree, made
+    in its sandboxed test setup: fixed course 1, and the same shortened.
+    """
+
+    def parse(self, name):
+        return race_officer.parse_current_payload(load_fixture(name))
+
+    def test_fixed_course_runs_start_to_finish(self):
+        marks, route, roundings, _ = self.parse("ro_current_race_course_v1022.json")
+        # The closing O, a finish-line buoy, is no longer listed: the line is crossed at FIN.
+        self.assertEqual(route, ["START", "1", "8", "4", "O", "9", "7", "FIN"])
+        self.assertEqual(roundings, {"0:START-1": "P", "1:1-8": "P", "2:8-4": "P", "3:4-O": "S",
+                                     "4:O-9": "P", "5:9-7": "P", "6:7-FIN": "F"})
+
+    def test_start_and_finish_are_line_centres_with_positions(self):
+        marks, _, _, _ = self.parse("ro_current_race_course_v1022.json")
+        by_id = {m["id"]: m for m in marks}
+        self.assertEqual((by_id["START"]["name"], by_id["START"]["line"]), ("Start", "start"))
+        self.assertEqual((by_id["FIN"]["name"], by_id["FIN"]["line"]), ("Middle of the finish line", "finish"))
+        self.assertAlmostEqual(float(by_id["START"]["lat"]), 52.88059, places=5)
+        self.assertNotIn("line", by_id["O"])                                # real marks are not tagged
+        self.assertNotIn("line", by_id["1"])
+
+    def test_shortened(self):
+        _, route, roundings, _ = self.parse("ro_current_race_course_v1022_shortened.json")
+        self.assertEqual(route, ["START", "1", "8", "FIN"])
+        self.assertEqual(roundings["2:8-FIN"], "F")
+        info = race_officer.race_info(load_fixture("ro_current_race_course_v1022_shortened.json"))
+        self.assertTrue(info["shortened"])
+
+    def test_signature_ignores_the_line_tag(self):
+        # Tagging START/FIN must not make a course imported by an earlier version look new.
+        marks, route, roundings, name = self.parse("ro_current_race_course_v1022.json")
+        untagged = [{k: v for k, v in m.items() if k != "line"} for m in marks]
+        self.assertEqual(race_officer.course_signature(route, roundings, name, marks, 1),
+                         race_officer.course_signature(route, roundings, name, untagged, 1))
+
+
 class RoundingCodeTests(unittest.TestCase):
     def test_codes(self):
         self.assertEqual(race_officer.rounding_code("port"), "P")

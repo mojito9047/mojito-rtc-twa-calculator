@@ -12,6 +12,7 @@
 | `server/h5000.py` | B&G H5000 websocket (GoFree protocol). |
 | `server/nmea0183.py` | NMEA 0183 over TCP: sentence parser and reader. |
 | `server/websocket_client.py` | Minimal websocket client for the H5000. |
+| `server/expedition_marks.py` | Save to Expedition: matching the app's marks to a group's marks (link, name, code), editing only those `<mark>` tags of Expedition's `marks.xml` and adding lines, then parsing the result to check nothing else changed. Refuses while `Expedition.exe` runs. |
 | `server/course_data.py` | Course, current leg, marks, Expedition marks import, sail chart and polar parsing, settings, uploads. |
 | `server/race_officer.py` | Race Officer import, auto-import polling, `/api/race_start`. |
 | `server/expedition_dll.py` | Minimal direct wrapper around Expedition's `ExpDLL.dll`, and the channel numbers (`Var`). |
@@ -58,6 +59,7 @@ leave a half-written file (retried briefly if Windows reports the file in use).
 | `display_wind.json` | The main page, every second (fallback TWD for `/api/wind` and `/api/twd`). |
 | `wind_history.jsonl` | The server's wind sampler, once a second, last hour kept. |
 | `race_officer_poll_state.json` | The Race Officer poller: signatures, last check, race and start info. |
+| `expedition_backups/marks-*.xml` | Save to Expedition, before each change to Expedition's file (newest 20). |
 | `tiles/<layer>/<z>/<x>/<y>.png` | `server/tiles.py`, as the course chart shows each map tile (`.none` where the server has no tile). |
 | `manual_wind.json` | The manual TWD/TWS typed on the Wind & Course page (used when the source is `manual`). |
 

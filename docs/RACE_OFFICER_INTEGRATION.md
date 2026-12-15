@@ -35,14 +35,43 @@ fetches the full course.
 | Race Officer | This app |
 | --- | --- |
 | `marks` (every club mark with a position) | `runtime/marks.json`. Compound parent marks (`Y`, `A`) have no position and are skipped; their corners are kept. |
-| `course.sailed.expanded_marks` | The route in `runtime/course.json`. Repeated marks are kept. |
+| `course.sailed.expanded_marks` | The route in `runtime/course.json`, from the centre of the start line to the last mark. Repeated marks are kept. |
+| The first expanded mark, `START` | The centre of the start line (`"line_centre": true`), not a buoy. It is not in `marks`, so it is added to `runtime/marks.json` from its own position, as any route mark missing from `marks` is. |
 | `rounding` of each mark | The rounding of the leg ending there: `P`, `S`, or `V` for a waypoint (`via`). |
-| `course.sailed.finish` (shortened course) | Mark `FIN`, the middle of the finish line, added as the last route point with rounding `F`. |
+| `course.sailed.finish` | Mark `FIN`, the middle of the finish line, added as the last route point with rounding `F`. |
 
 `course.sailed` is the course as the fleet is sailing it: the same as the course
-as set until the race officer shortens it, then cut at the shorten mark and
-ending with the run to the finish. Payloads without `sailed` fall back to
+as set until the race officer shortens it, then cut at the shorten mark. Either
+way it ends with the run to the finish. Payloads without `sailed` fall back to
 `course.expanded_marks`, then `course.marks`.
+
+**Every course now finishes at the centre of its finish line** (Race Officer
+v1.022). The Race Officer describes every course the way it always described a
+shortened one: `expanded_marks` start at the centre of the start line (`START`)
+and stop at the last mark, and `course.sailed.finish` -- the centre of the race's
+own finish line -- is given for **every** course, not only a shortened one. So
+every route here ends `... FIN`, with the last leg drawn dashed as the run to the
+finish. A course whose last mark is one of the finish line's buoys -- the closing
+`O` of a Pwllheli fixed course -- no longer lists that mark: the line is the
+finish, crossed at its centre, so course 1 imports as `START 1 8 4 O 9 7 FIN`
+rather than `O 1 8 4 O 9 7 O`. A passage race to a line with no buoy at all, such
+as a finish off Dún Laoghaire, imports the same way, with `FIN` at that line.
+
+The import itself needed no change: the parser already added `FIN` from
+`course.sailed.finish` and already took route marks missing from `marks` from
+their own positions. An older Race Officer still imports as before -- `O` at both
+ends, `FIN` only after a shortening. Checked against real v1.022 replies, which
+are now test fixtures (`tests/fixtures/ro_current_race_course_v1022*.json`).
+
+Two things around it did change (v76):
+
+- `START` and `FIN` are recorded in `runtime/marks.json` with `"line": "start"`
+  or `"finish"`: they are places on a line, not marks, and as each race now has
+  its own start line they move from race to race. **Save to Expedition** leaves
+  them out (as it does any mark with the IDs `START` or `FIN`).
+- At Pwllheli the start and finish are usually the same line, so `START` and
+  `FIN` are on the same spot. The course chart labels them together, `START /
+  FIN`, on a hollow dot drawn under the marks' labels.
 
 ## When a course is imported
 

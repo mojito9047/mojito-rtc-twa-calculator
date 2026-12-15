@@ -15,7 +15,7 @@ from pathlib import Path
 
 from flask import Blueprint, jsonify, request
 
-from server import instruments, storage
+from server import expedition_marks, instruments, storage
 
 bp = Blueprint("course_data", __name__)
 
@@ -108,8 +108,15 @@ def api_marks():
                 raise ValueError(f"Duplicate mark ID: {mark_id}")
             seen.add(mark_id)
             name = str(m.get("name", "")).strip()
-            clean.append({"id": mark_id, "name": name or mark_id,
-                          "lat": str(m.get("lat", "")).strip(), "lon": str(m.get("lon", "")).strip()})
+            entry = {"id": mark_id, "name": name or mark_id,
+                     "lat": str(m.get("lat", "")).strip(), "lon": str(m.get("lon", "")).strip()}
+            # The link to the Expedition mark it came from or was saved to (Save to Expedition),
+            # and "line" on START and FIN, the start and finish line centres a Race Officer
+            # import adds, which are not marks.
+            for key in ("expedition_id", "expedition_group", "expedition_name", "line"):
+                if str(m.get(key) or "").strip():
+                    entry[key] = str(m[key]).strip()
+            clean.append(entry)
         if len(clean) < 2:
             raise ValueError("At least two marks are required")
         storage.write_json(path, clean)
@@ -143,7 +150,8 @@ def api_expedition_marks_groups():
     try:
         if not xml_path.exists():
             raise FileNotFoundError(f"{xml_path.name} was not found")
-        counter = Counter(mark.get("group", "") or "(no group)" for mark in ET.parse(xml_path).getroot().findall(".//mark"))
+        counter = Counter(mark.get("group", "") or "(no group)"
+                          for mark in expedition_marks.file_marks(ET.parse(xml_path).getroot()))
         groups = [{"name": name, "count": count}
                   for name, count in sorted(counter.items(), key=lambda x: (x[0] == "(no group)", x[0].lower()))]
         return jsonify({"ok": True, "groups": groups, "error": None})
@@ -164,7 +172,7 @@ def api_expedition_marks_import():
         group_match = "" if group == "(no group)" else group
 
         imported, used = [], set()
-        for mark in ET.parse(xml_path).getroot().findall(".//mark"):
+        for mark in expedition_marks.file_marks(ET.parse(xml_path).getroot()):
             if (mark.get("group", "") or "") != group_match:
                 continue
             name = mark.get("name", "").strip() or mark.get("id", "").strip()
@@ -179,7 +187,8 @@ def api_expedition_marks_import():
             used.add(mark_id.upper())
             imported.append({"id": mark_id, "name": name,
                              "lat": _dec_to_dm(float(lat), False), "lon": _dec_to_dm(float(lon), True),
-                             "expedition_id": mark.get("id", ""), "expedition_group": group_match})
+                             "expedition_id": mark.get("id", ""), "expedition_group": group_match,
+                             "expedition_name": name})
         if not imported:
             raise ValueError(f"No marks found in group {group!r}")
 
@@ -200,6 +209,61 @@ def api_expedition_marks_import():
         return jsonify({"ok": True, "imported_count": len(imported), "marks": merged, "error": None})
     except Exception as e:
         return jsonify({"ok": False, "imported_count": 0, "marks": [], "error": str(e)}), 400
+
+
+BACKUPS_KEPT = 20
+
+
+def _backup_expedition_marks(xml_path):
+    """A copy of the marks file in runtime/expedition_backups/ before it is changed; the newest 20 are kept."""
+    folder = storage.runtime_file("expedition_backups")
+    folder.mkdir(exist_ok=True)
+    backup = folder / f"marks-{time.strftime('%Y%m%d-%H%M%S')}.xml"
+    backup.write_bytes(Path(xml_path).read_bytes())
+    for old in sorted(folder.glob("marks-*.xml"))[:-BACKUPS_KEPT]:
+        old.unlink()
+    return backup
+
+
+@bp.route("/api/expedition_marks/save", methods=["POST"])
+def api_expedition_marks_save():
+    """Save the app's marks into one group of the Expedition marks file (see server/expedition_marks.py)."""
+    xml_path = storage.resolve_user_path(storage.load_settings()["expedition_marks_file"])
+    marks_path = storage.runtime_file("marks.json")
+    try:
+        group = str(request.get_json(force=True).get("group", "")).strip()
+        if expedition_marks.expedition_running():
+            return jsonify({"ok": False, "error": "Expedition is running. Close it, then save again: "
+                            "it would overwrite the change with the marks it has open."}), 409
+        if not xml_path.exists():
+            raise expedition_marks.SaveError(f"{xml_path} was not found (Settings → Files → Expedition marks XML)")
+        marks = storage.read_json(marks_path, [])
+        if not isinstance(marks, list) or not marks:
+            raise expedition_marks.SaveError("there are no marks to save")
+        raw = xml_path.read_bytes()
+        bom = raw.startswith(b"\xef\xbb\xbf")
+        text = raw.decode("utf-8-sig")
+        new_text, result = expedition_marks.plan(text, marks, group)
+        backup = None
+        if new_text != text:
+            backup = _backup_expedition_marks(xml_path)
+            storage.write_bytes_atomic(xml_path, (b"\xef\xbb\xbf" if bom else b"") + new_text.encode("utf-8"))
+        # Remember which Expedition mark each app mark now is, so the next save finds it directly.
+        for mark in marks:
+            link = result["links"].get(str(mark.get("id", "")).upper())
+            if link:
+                mark["expedition_id"], mark["expedition_group"] = link["id"], group
+                if link["name"]:
+                    mark["expedition_name"] = link["name"]
+                else:
+                    mark.pop("expedition_name", None)
+        storage.write_json(marks_path, marks)
+        return jsonify({"ok": True, "group": group, "file": str(xml_path),
+                        "updated": result["updated"], "added": result["added"], "unchanged": result["unchanged"],
+                        "skipped": result["skipped"],
+                        "backup": str(backup) if backup else None, "error": None})
+    except (expedition_marks.SaveError, ET.ParseError, OSError) as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
 
 
 # ---------------------------------------------------------------------------

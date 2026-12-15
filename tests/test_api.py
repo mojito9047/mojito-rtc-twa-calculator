@@ -362,6 +362,7 @@ class RouteTests(unittest.TestCase):
         "/api/instruments",                 # v67: instrument source status
         "/api/wind",                        # v69: the wind every display uses
         "/tiles/<layer>/<int:z>/<int:x>/<int:y>.png",   # v73: chart tiles, saved for offline
+        "/api/expedition_marks/save",                   # v76: Save to Expedition
     }
 
     def test_all_urls_still_served(self):
